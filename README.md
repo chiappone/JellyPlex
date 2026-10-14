@@ -27,7 +27,7 @@ specs + implementation notes.
 
 | Path | What |
 |---|---|
-| `pms-re/server/` | `fake_pms.py` (PMS-compat API surface), `pubsub_client.py` (presence), `json_bodies/` fixtures |
+| `pms-re/server/` | `jellyplex_server.py` (PMS-compat API surface), `pubsub_client.py` (presence), `json_bodies/` fixtures |
 | `PMS_CONTROL_PLANE_STATE.md` | findings, wire specs, identities, gotchas, playbook |
 | `~/scratch/pms-re` (not in repo) | keys, certs, pcaps, mitm captures, ground-truth shapes |
 | `../REA_Plex/` | archived legacy Qt desktop shell (abandoned) |

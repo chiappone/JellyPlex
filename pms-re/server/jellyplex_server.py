@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fake PMS v3: HTTP+TLS on 32400/32401, GDM /servers discovery, client surface."""
+"""JellyPlex server: PMS-compatible HTTP+TLS on :32400 (dual-detect, SNI dual-cert),
+JSON/XML content negotiation, pubsub-backed presence via sibling pubsub_client.py."""
 import sys, os, time, threading, socket, ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer, HTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -15,7 +16,7 @@ try:
 except OSError:
     LAN = "192.168.69.21"
 
-LOG = open(os.environ.get("PMS_FAKE_LOG", "/Users/chris.chiappone/scratch/pms-re/fake_req.log"), "a", buffering=1)
+LOG = open(os.environ.get("JELLYPLEX_LOG", os.path.join(os.path.dirname(os.path.abspath(__file__)), "jellyplex.log")), "a", buffering=1)
 
 import base64, hashlib
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -286,5 +287,5 @@ def serve_dual(port, tag):
         threading.Thread(target=handle_conn, args=(c,), daemon=True).start()
 
 if __name__ == "__main__":
-    threading.Thread(target=serve_dual, args=(32400, "dual"), daemon=True).start()
+    threading.Thread(target=serve_dual, args=(32400, "jellyplex"), daemon=True).start()
     time.sleep(1e6)

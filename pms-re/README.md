@@ -13,11 +13,11 @@ local-only values in `secrets/CREDENTIALS.md`, git-ignored).
 
 ```
 server/
-  fake_pms.py        PMS-compatible server (HTTP+TLS dual-detect on :32400, SNI dual-cert,
+  jellyplex_server.py        PMS-compatible server (HTTP+TLS dual-detect on :32400, SNI dual-cert,
                      JSON/XML content negotiation, real WebSocket notifications w/ 10 s pings)
   pubsub_client.py   Presence client: replays PMS's SSE subscribe against pubsub.plex.tv;
                      presence=1 ⇔ stream open (proven 2026-10-14)
-  json_bodies/       JSON fixtures served by fake_pms.py — every shape captured byte-exact
+  json_bodies/       JSON fixtures served by jellyplex_server.py — every shape captured byte-exact
                      from real PMS 1.43.4 (live container + remote server via Plex relay)
 ```
 
@@ -28,7 +28,7 @@ Working artifacts (keys, certs, pcaps, mitm captures, ground-truth `shapes/`) li
 
 ```sh
 cd server
-PMS_FAKE_LOG=fake_req.log python3 fake_pms.py     # needs scratch certs via env overrides, defaults already set
+PMS_FAKE_LOG=fake_req.log python3 jellyplex_server.py     # needs scratch certs via env overrides, defaults already set
 python3 pubsub_client.py <accountID> <clientIdentifier> <server-token> <device-name> --minutes 120   # per identity
 ```
 
