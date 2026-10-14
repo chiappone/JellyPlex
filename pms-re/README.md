@@ -13,12 +13,17 @@ local-only values in `secrets/CREDENTIALS.md`, git-ignored).
 
 ```
 server/
-  jellyplex_server.py        PMS-compatible server (HTTP+TLS dual-detect on :32400, SNI dual-cert,
-                     JSON/XML content negotiation, real WebSocket notifications w/ 10 s pings)
-  pubsub_client.py   Presence client: replays PMS's SSE subscribe against pubsub.plex.tv;
-                     presence=1 ⇔ stream open (proven 2026-10-14)
-  json_bodies/       JSON fixtures served by jellyplex_server.py — every shape captured byte-exact
-                     from real PMS 1.43.4 (live container + remote server via Plex relay)
+  jellyplex_server.py        PMS-compatible server (HTTP+TLS on :32400, dual-detect, SNI dual-cert,
+                             JSON/XML content negotiation, real WebSocket notifications w/ 10 s pings)
+  pubsub_client.py           Presence: replays PMS's /sub/eventsource/ SSE subscribe against pubsub.plex.tv
+                             (presence=1 ⇔ stream open — proven 2026-10-14)
+  connection_publisher.py    Keeps cloud connection list = LAN-only raw http URI + httpsEnabled=1
+                             (loopback entries poison the Android native resolver — see file header)
+  section_reporter.py        servers.xml heartbeat w/ Directory children (informational; real PMS
+                             also 422s and chips appear without it)
+  e2e_check.py               27-assert vertical-slice suite against a running server (both identities)
+  json_bodies/               JSON fixtures served by jellyplex_server.py — shapes captured byte-exact
+                             from real PMS 1.43.4 (pms-re container + remote server via Plex relay)
 ```
 
 Working artifacts (keys, certs, pcaps, mitm captures, ground-truth `shapes/`) live in
@@ -27,14 +32,17 @@ Working artifacts (keys, certs, pcaps, mitm captures, ground-truth `shapes/`) li
 ## Running the vertical slice (this machine)
 
 ```sh
-cd server
-PMS_FAKE_LOG=fake_req.log python3 jellyplex_server.py     # needs scratch certs via env overrides, defaults already set
-python3 pubsub_client.py <accountID> <clientIdentifier> <server-token> <device-name> --minutes 120   # per identity
+cd pms-re/server
+/usr/bin/python3 jellyplex_server.py &                      # :32400 HTTP+TLS dual
+python3 pubsub_client.py <accountID> <cid> <token> <name> --minutes 1440 &   # per identity
+python3 connection_publisher.py <cid> <token> &                               # per identity, LAN-only
+python3 e2e_check.py                                        # 27 asserts, both identities
 ```
 
 Prereqs per identity: claimed machineIdentifier + server token + Plex-issued
 `*.plex.direct` cert (see state doc §1/§3 for the exact claim→publish→certificate
-sequence — it's all scriptable, proven with `scriptedD`).
+sequence — it's all scriptable, proven with `scriptedD`). TLS bundle paths are
+env-configurable (`PMS_TLS_BUNDLE`, `PMS_D_CERT`, `PMS_D_KEY`; defaults = scratch dir).
 
 ## What is proven end-to-end (2026-10-14)
 
