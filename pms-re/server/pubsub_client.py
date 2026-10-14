@@ -64,6 +64,10 @@ def main():
                 for ln in chunk.splitlines():
                     if ln.startswith(b"data:"):
                         print(f"[{ts()}] EVENT: {ln.decode(errors='replace')[:400]}", flush=True)
+                    elif b"\r\n" in ln or ln.strip():
+                        s0 = ln.decode(errors="replace")[:200]
+                        if s0.strip() and not s0.startswith(": "):
+                            print(f"[{ts()}] RAW: {s0}", flush=True)
             s.close()
         except Exception as e:
             fail += 1
