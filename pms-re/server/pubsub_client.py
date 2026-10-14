@@ -5,10 +5,10 @@ Usage: python3 pubsub_client.py <accountID> <clientIdentifier> <token> [deviceNa
 """
 import socket, ssl, sys, time
 
-def build_request(acct, cid, token, device="jellyplex-test"):
+def build_request(acct, cid, token, device="jellyplex-test", host="pubsub.plex.tv"):
     lines = [
         f"GET /sub/eventsource/{acct}/{cid}?X-Plex-Token={token} HTTP/1.1",
-        "Host: pubsub.plex.tv",
+        f"Host: {host}",
         "User-Agent: PlexMediaServer-EventSourceClient/1.43.4.10903-e5521bd8c",
         "Accept: */*",
         f"X-Plex-Client-Identifier: {cid}",
@@ -32,8 +32,10 @@ def main():
     device = sys.argv[4] if len(sys.argv) > 4 and not sys.argv[4].startswith("--") else "jellyplex-test"
     minutes = 5
     if "--minutes" in sys.argv: minutes = int(sys.argv[sys.argv.index("--minutes")+1])
+    host = "pubsub.plex.tv"
+    if "--host" in sys.argv: host = sys.argv[sys.argv.index("--host")+1]
 
-    req = build_request(acct, cid, token, device)
+    req = build_request(acct, cid, token, device, host)
     print(f"[i] request bytes = {len(req)}", flush=True)
 
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -45,11 +47,11 @@ def main():
     fail = 0
     while time.time() < t_end:
         try:
-            ip = socket.gethostbyname("pubsub.plex.tv")
-            s = ctx.wrap_socket(socket.socket(), server_hostname="pubsub.plex.tv")
+            ip = socket.gethostbyname(host)
+            s = ctx.wrap_socket(socket.socket(), server_hostname=host)
             s.settimeout(25)  # server pings every 10 s: >25 s silence == dead session
             s.connect((ip, 443))
-            print(f"[{ts()}] connected {ip} {s.version()} {s.cipher()[0]}", flush=True)
+            print(f"[{ts()}] connected {ip} {s.version()} {s.cipher()[0]} host={host}", flush=True)
             s.sendall(req)
             fail = 0
             while time.time() < t_end:
