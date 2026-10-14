@@ -45,28 +45,45 @@ def https_get(host, path):
 def test_identity(tag):
     host = HOSTS[tag]
     print(f"=== identity {tag}: {host[:40]}... ===")
-    # 1) library sections — exactly one section
+    # 1) library sections — two default placeholder libraries
     _, b = https_get(host, "/library/sections")
     mc = json.loads(b)["MediaContainer"]
-    check(f"[{tag}] /library/sections size=1", mc["size"] == 1)
-    sec = mc["Directory"][0]
-    check(f"[{tag}] section key/type", sec["key"] == "1" and sec["type"] == "movie", str(sec))
-    # 2) items in section
+    check(f"[{tag}] /library/sections size=2", mc["size"] == 2)
+    secs = {x["key"]: (x["title"], x["type"]) for x in mc["Directory"]}
+    check(f"[{tag}] section 1 = JellyMovies/movie", secs.get("1") == ("JellyMovies", "movie"), str(secs))
+    check(f"[{tag}] section 2 = JellyTV/show", secs.get("2") == ("JellyTV", "show"), str(secs))
+    # 2) items in each section
     _, b = https_get(host, "/library/sections/1/all")
     mc = json.loads(b)["MediaContainer"]
     m = mc["Metadata"][0]
-    check(f"[{tag}] /all 1 item 'Fake Movie'", mc["size"] == 1 and m["title"] == "Fake Movie")
-    check(f"[{tag}] item has Media/Part/Streams", len(m["Media"][0]["Part"][0]["Stream"]) == 2)
-    # 3) metadata matches
+    check(f"[{tag}] JellyMovies 1 item 'Fake Movie'", mc["size"] == 1 and m["title"] == "Fake Movie")
+    check(f"[{tag}] movie has Media/Part/Streams", len(m["Media"][0]["Part"][0]["Stream"]) == 2)
+    _, b = https_get(host, "/library/sections/2/all")
+    mc = json.loads(b)["MediaContainer"]
+    s = mc["Metadata"][0]
+    check(f"[{tag}] JellyTV 1 show 'Fake Show'", mc["size"] == 1 and s["title"] == "Fake Show")
+    # 3) metadata matches + TV hierarchy
     _, b = https_get(host, f"/library/metadata/{m['ratingKey']}")
     d = json.loads(b)["MediaContainer"]["Metadata"][0]
-    check(f"[{tag}] metadata/<id> matches item", d["title"] == m["title"] and d["key"] == m["key"])
+    check(f"[{tag}] metadata/1 matches item", d["title"] == m["title"] and d["key"] == m["key"])
     check(f"[{tag}] detail has librarySectionID", d.get("librarySectionID") == 1)
-    # 4) hubs — home renders; movies hub carries the card
+    _, b = https_get(host, "/library/metadata/2")
+    d = json.loads(b)["MediaContainer"]["Metadata"][0]
+    check(f"[{tag}] metadata/2 show w/ 1 Season child", d["type"] == "show" and len(d.get("Season", [])) == 1)
+    _, b = https_get(host, "/library/metadata/2/children")
+    d = json.loads(b)["MediaContainer"]
+    check(f"[{tag}] children = Pilot episode",
+          d["size"] == 1 and d["Metadata"][0]["title"] == "Pilot" and d["Metadata"][0]["type"] == "episode")
+    _, b = https_get(host, "/library/metadata/3")
+    d = json.loads(b)["MediaContainer"]["Metadata"][0]
+    check(f"[{tag}] episode has Media/Part/Streams", len(d["Media"][0]["Part"][0]["Stream"]) == 2)
+    # 4) hubs — home renders; movies AND tv hubs carry cards
     _, b = https_get(host, "/hubs?count=12&includeLibraryPlaylists=1&includeStations=1&includeRecentChannels=1&includeMeta=1&includeExternalMetadata=1&excludeFields=summary")
     mc = json.loads(b)["MediaContainer"]
-    hub = next((h for h in mc["Hub"] if h.get("Metadata")), None)
-    check(f"[{tag}] /hubs populated", hub is not None and hub["Metadata"][0]["title"] == "Fake Movie")
+    populated = {h["hubIdentifier"]: [m["title"] for m in h.get("Metadata", [])]
+                 for h in mc["Hub"] if h.get("Metadata")}
+    check(f"[{tag}] movies hub carries Fake Movie", populated.get("home.movies.recent") == ["Fake Movie"], str(populated))
+    check(f"[{tag}] tv hub carries Fake Show", populated.get("home.television.recent") == ["Fake Show"], str(populated))
     # 5) empty-but-valid sessions
     _, b = https_get(host, "/status/sessions")
     mc = json.loads(b)["MediaContainer"]

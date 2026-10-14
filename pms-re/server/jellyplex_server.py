@@ -22,7 +22,8 @@ import base64, hashlib
 _HERE = os.path.dirname(os.path.abspath(__file__))
 JB = {}
 for _n in ("media_providers", "root", "library_sections", "identity",
-           "section_all", "metadata", "hubs", "status_sessions"):
+           "section_all", "section_all_tv", "metadata", "metadata_show", "metadata_episode",
+           "season_children", "hubs", "status_sessions"):
     try:
         JB[_n] = open(os.path.join(_HERE, "json_bodies", _n + ".json"), "rb").read()
     except Exception as _e:
@@ -128,23 +129,35 @@ class H(BaseHTTPRequestHandler):
             if want_json and "library_sections" in JB:
                 return self.reply(200, JB["library_sections"], JSON_CT)
             return self.reply(200, mc(1, SECTIONS.format(now=now)))
-        if p.startswith("/library/sections/1/all"):
-            if want_json and "section_all" in JB:
-                return self.reply(200, JB["section_all"], JSON_CT)
+        if p.startswith("/library/sections/") and p.endswith("/all"):
+            if want_json:
+                n = p.split("/")[3] if len(p.split("/")) > 3 else "1"
+                key = "section_all_tv" if n == "2" else "section_all"
+                if key in JB:
+                    return self.reply(200, JB[key], JSON_CT)
             return self.reply(200, mc(1, MOVIE.format(now=now)))
         if p.startswith("/hubs/home/recentlyAdded") or p.startswith("/hubs/recentlyAdded"):
-            if want_json and "section_all" in JB:
-                return self.reply(200, JB["section_all"], JSON_CT)
+            if want_json:
+                key = "section_all_tv" if q.get("type", [""])[0] == "2" else "section_all"
+                if key in JB:
+                    return self.reply(200, JB[key], JSON_CT)
             return self.reply(200, mc(1, HUBS.format(now=now)))
         if p.startswith("/hubs/sections/home") or p.startswith("/hubs/webhome") or p.startswith("/hubs"):
             if want_json and "hubs" in JB:
                 return self.reply(200, JB["hubs"], JSON_CT)
             return self.reply(200, mc(1, HUBS.format(now=now)))
         if p.startswith("/library/metadata/"):
-            if any(seg in p for seg in ("/thumb", "/art", "/squareArt", "/clearLogo")):
+            if any(seg in p for seg in ("/thumb", "/art", "/squareArt", "/clearLogo", "/banner")):
                 return self.reply(200, PNG1x1, "image/png")
-            if want_json and "metadata" in JB:
-                return self.reply(200, JB["metadata"], JSON_CT)
+            if want_json:
+                seg = p.split("/")
+                rid = seg[3] if len(seg) > 3 else "1"
+                if any(s in p for s in ("/children", "/allLeaves", "/leaves")):
+                    if "season_children" in JB:
+                        return self.reply(200, JB["season_children"], JSON_CT)
+                key = {"1": "metadata", "2": "metadata_show", "3": "metadata_episode"}.get(rid, "metadata")
+                if key in JB:
+                    return self.reply(200, JB[key], JSON_CT)
             return self.reply(200, mc(1, MOVIE.format(now=now)))
         if p.startswith("/library/parts"):
             return self.reply(404)
