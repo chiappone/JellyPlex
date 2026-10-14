@@ -1,0 +1,22 @@
+# macOS / editors
+.DS_Store
+
+# Builds (legacy Qt shell)
+build/
+__pycache__/
+*.pyc
+
+# Reverse-engineering evidence derived from proprietary Plex binaries
+re-workspace/
+
+# Secrets & captured material — NEVER commit (see pms-re/secrets/CREDENTIALS.md
+# for what lives where; real material stays in ~/scratch/pms-re)
+secrets/
+pms-re/secrets/
+*.pem
+*.p12
+*.key
+*.pcap
+*.log
+capture/
+shapes/
