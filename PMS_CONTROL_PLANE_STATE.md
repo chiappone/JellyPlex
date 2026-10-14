@@ -2,6 +2,9 @@
 **PIVOT (2026-10-14): JellyPlex is now this project.** The Qt desktop shell is abandoned. The goal of the RE work is now directly the product: build JellyPlex as a **Plex control-plane bootstrap-relay server** — custom daemon (§6 steps 1–3) maintaining claimed identity + plex.direct TLS + pubsub presence + PMS-compatible client API, with Jellyfin (chiaflix.cc) as the media backend behind it. Deliverables in §6 step 5 become the implementation plan, not throwaway research notes. `src/`, `ui/`, `build/` (Qt shell) are legacy — do not extend them.
 Last updated: 2026-10-14 ~10:10 local (16:10 UTC). **PRESENCE PROTOCOL SOLVED THIS SESSION — see §5/§6; pubsub = SSE HTTP GET, presence=1 reproduced for scriptedD with pure Python (`pubsub_client.py`).** Prior: continuation of "claim impersonation" investigation started 2026-10-13.
 Goal: end-to-end proof that official Plex clients accept a non-PMS server, using a fully script-generated identity. Then write specs. **DO NOT CLEAN UP / SIGN OUT anything yet.**
+> **Redaction note (2026-10-14, pre-publish):** server/account tokens, p12 passphrase and owner
+> email were replaced with placeholders here; real values are on this machine in
+> `pms-re/secrets/CREDENTIALS.md` (git-ignored) and `~/scratch/pms-re`.
 
 ## Always use the REA skill if Reverse Engineering is required
 
