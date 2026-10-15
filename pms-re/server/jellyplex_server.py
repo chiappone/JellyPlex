@@ -23,11 +23,29 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 JB = {}
 for _n in ("media_providers", "root", "library_sections", "identity",
            "section_all", "section_all_tv", "metadata", "metadata_show", "metadata_episode",
-           "season_children", "hubs", "status_sessions"):
+           "season_children", "hubs", "status_sessions",
+           "T_section_prefs", "T_library_all", "T_playlists_all", "T_library_changestamp",
+           "T_hubs_home_onDeck", "T_hubs_home_continueWatching"):
     try:
         JB[_n] = open(os.path.join(_HERE, "json_bodies", _n + ".json"), "rb").read()
     except Exception as _e:
         print(f"WARN: json body {_n}: {_e}", flush=True)
+try:
+    PREFS_XML = open(os.path.join(_HERE, "json_bodies", "section_prefs.xml"), "rb").read()
+    CHSTAMP_XML = open(os.path.join(_HERE, "json_bodies", "section_changestamp.xml"), "rb").read()
+except Exception as _e:
+    PREFS_XML = CHSTAMP_XML = None; print(f"WARN: xml bodies: {_e}", flush=True)
+# byte-exact real-PMS decision templates (captured 2026-10-14 from pms-re container,
+# same June Launch file; ids/paths transformed, {rsess} = resourceSession hole)
+try:
+    DEC_XML_TPL = open(os.path.join(_HERE, "fixtures", "decision_xml.tpl")).read()
+    DEC_JSON_TPL = open(os.path.join(_HERE, "fixtures", "decision_json.tpl")).read()
+except Exception as _e:
+    DEC_XML_TPL = DEC_JSON_TPL = None; print(f"WARN: decision templates: {_e}", flush=True)
+try:
+    MOVIE_XML = open(os.path.join(_HERE, "fixtures", "metadata_video.xml")).read()
+except Exception as _e:
+    MOVIE_XML = None; print(f"WARN: metadata_video.xml: {_e}", flush=True)
 JSON_CT = "application/json; charset=utf-8"
 WS_GUIDE = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -57,14 +75,23 @@ def mc(size=0, body=""):
 
 MOVIE = ('<Video key="/library/metadata/1" title="Fake Movie" type="movie" librarySectionID="1" '
          'ratingKey="1" summary="A synthetic movie served by a non-Plex process." year="2026" rating="8.8" '
-         'genre="Sci-Fi" contentRating="PG-13" studio="Fake Studios" duration="600000" originallyAvailableAt="2026-01-01" '
+         'genre="Sci-Fi" contentRating="PG-13" studio="Fake Studios" duration="89154" originallyAvailableAt="2026-01-01" '
          'addedAt="{now}" updatedAt="{now}" leaf="1">'
-         '<Media videoBitrate="5000" audioBitrate="192" audioChannels="2" audioCodec="aac" container="mp4" '
-         'duration="600000" height="1080" width="1920">'
-         '<Part accessible="1" exists="1" key="/library/parts/1/file.mp4" duration="600000" file="/fake/movie.mp4" size="100000000">'
-         '<Stream codec="h264" bitrate="5000" width="1920" height="1080" frameRate="24" selected="1" default="1" index="0" streamType="1"/>'
-         '<Stream codec="aac" bitrate="192" channels="2" selected="1" default="1" index="1" streamType="2" language="English"/>'
+         '<Media videoBitrate="6171" audioBitrate="192" audioChannels="2" audioCodec="aac" container="mp4" '
+         'duration="89154" height="1080" width="1920">'
+         '<Part accessible="1" exists="1" key="/library/parts/1/1/file.mp4" duration="89154" file="{media}" size="70916271" decision="directplay" selected="1">'
+         '<Stream codec="h264" bitrate="6171" width="1920" height="1080" frameRate="30" selected="1" default="1" index="0" streamType="1" location="direct"/>'
+         '<Stream codec="aac" bitrate="192" channels="2" selected="1" default="1" index="1" streamType="2" language="English" location="direct"/>'
          '</Part></Media></Video>')
+
+# --- playback slice: one REAL mp4 on disk, direct-played by the client -----------------
+MEDIA_PATH = os.environ.get("JELLYPLEX_MEDIA",
+    "/Users/chris.chiappone/Movies/June Launch Filming Behind the Scenes_Take 2.mp4")
+MEDIA_SIZE = 70916271
+MEDIA_DURATION_MS = 89154
+_PQ_NEXT = [1000]
+_PQ_LOCK = threading.Lock()
+_PQ_DOC = {}
 
 ROOT = """<MediaContainer size="0" allowCameraUpload="1" allowChannelAccess="1" allowMediaDeletion="1" allowSharing="1" allowSync="1" allowTuners="1" apiVersion="1.2.3" backgroundProcessing="1" certificate="1" companionProxy="1" countryCode="usa" diagnostics="logs,databases" eventStream="1" friendlyName="5ec362814f12" generatorClientIdentifier="7713ec7d54a616a4f10822788f89ed8316319730" generatorHost="http://127.0.0.1:32400" generatorPort="32400" generatorVersion="1.43.4.10903-e5521bd8c" hubFeatures="42928195930" hubSearch="1" itemClusters="1" livetv="7" machineIdentifier="7713ec7d54a616a4f10822788f89ed8316319730" mediaProviders="1" multiuser="1" myPlex="1" myPlexMappingState="mapped" myPlexSigninState="ok" myPlexSubscription="1" myPlexUsername="owner@example.com" offlineTranscode="1" ownerFeatures="1de7284e-8b37-4c7c-8913-84070d6bf101" ownerID="3501679" photoAutoTag="1" platform="Linux" platformVersion="6.12.69-linuxkit" pluginStates="1" pushTransactions="1" restart="0" startTime="1791929000" streamContainingPhotos="1" sync="0" temporary="0" transcoderAudio="1" transcoderVideo="1" transcoderVideoBitrates="60,2000,3000,4000,5000,6000,8000,10000" transcoderVideoResolutions="128,192,320,512,640,720,1080" tvdb1="1" tvdb2="1" tvra="1" unknownPublishErrors="0" upgradeToHTTPSIfSupported="1" username="owner@example.com" version="1.43.4.10903-e5521bd8c" viewContainerClasses="40" walrus="1">
 <Directory count="1" key="/library/sections" title="Library"/>
@@ -91,7 +118,7 @@ class H(BaseHTTPRequestHandler):
         u = self.path
         q = parse_qs(urlparse(u).query)
         tok = (q.get("X-Plex-Token", ["(none)"])[0] or "(none)")[:12]
-        LOG.write(f"{time.strftime('%H:%M:%S')} [{self.server.tag}]{'[TLS sni=' + (getattr(self.connection, '_srv_sni', '') or '?') + ']' if isinstance(self.connection, ssl.SSLSocket) else '[plain]'} {self.command} {u[:400]} tok={tok} ua={self.headers.get('User-Agent','?')[:40]}\n")
+        LOG.write(f"{time.strftime('%H:%M:%S')} [{self.server.tag}]{'[TLS sni=' + (getattr(self.connection, '_srv_sni', '') or '?') + ']' if isinstance(self.connection, ssl.SSLSocket) else '[plain]'} {self.command} {u[:400]} peer={self.client_address[0]} tok={tok} ua={self.headers.get('User-Agent','?')[:40]}\n")
         p = urlparse(u).path
         now = str(int(time.time()))
         hdr_tok = self.headers.get("X-Plex-Token")
@@ -135,7 +162,29 @@ class H(BaseHTTPRequestHandler):
                 key = "section_all_tv" if n == "2" else "section_all"
                 if key in JB:
                     return self.reply(200, JB[key], JSON_CT)
-            return self.reply(200, mc(1, MOVIE.format(now=now)))
+            return self.reply(200, mc(1, (MOVIE_XML or MOVIE.format(now=now, media=MEDIA_PATH))))
+        # §0a r4: native-sync surface, served byte-exact from real PMS container captures.
+        if (p.startswith("/library/") or p.startswith("/playlists/")) and not token:
+            return self.reply(401)   # real PMS 401s unauth /library/* (was: catch-all served it)
+        if p == "/library/changestamp":
+            if want_json and "T_library_changestamp" in JB:
+                return self.reply(200, JB["T_library_changestamp"], JSON_CT)
+            return self.reply(200, CHSTAMP_XML or mc(0))
+        _seg = p.split("/")
+        if p.startswith("/library/sections/") and p.endswith("/prefs") and len(_seg) > 3 and _seg[3].isdigit():
+            if want_json and "T_section_prefs" in JB:
+                return self.reply(200, JB["T_section_prefs"], JSON_CT)
+            return self.reply(200, PREFS_XML or mc(0))
+        if p == "/library/all":
+            if "T_library_all" in JB:
+                return self.reply(200, JB["T_library_all"], JSON_CT)
+        if p == "/playlists/all":
+            return self.reply(200, JB.get("T_playlists_all", mc(0)), JSON_CT)
+        if p in ("/hubs/home/onDeck", "/hubs/home/continueWatching"):
+            _k = "T_hubs_home_onDeck" if p.endswith("onDeck") else "T_hubs_home_continueWatching"
+            if want_json and _k in JB:
+                return self.reply(200, JB[_k], JSON_CT)
+            return self.reply(200, mc(0))
         if p.startswith("/hubs/home/recentlyAdded") or p.startswith("/hubs/recentlyAdded"):
             if want_json:
                 key = "section_all_tv" if q.get("type", [""])[0] == "2" else "section_all"
@@ -158,10 +207,182 @@ class H(BaseHTTPRequestHandler):
                 key = {"1": "metadata", "2": "metadata_show", "3": "metadata_episode"}.get(rid, "metadata")
                 if key in JB:
                     return self.reply(200, JB[key], JSON_CT)
-            return self.reply(200, mc(1, MOVIE.format(now=now)))
+            return self.reply(200, mc(1, (MOVIE_XML or MOVIE.format(now=now, media=MEDIA_PATH))))
+        if p == "/playQueues" and self.command == "POST":
+            return self.play_queues(q, want_json)
+        _ps = p.split("/")
+        if len(_ps) > 2 and _ps[1] in ("playQueues", "playQueue") and _ps[2].isdigit():
+            return self.play_queue_get(int(_ps[2]), want_json)
+        if p.startswith("/video/:/transcode/universal/decision"):
+            return self.transcode_decision(q, want_json)
         if p.startswith("/library/parts"):
-            return self.reply(404)
+            return self.serve_media()
         return self.reply(200, mc(0))
+
+    # ---- playback slice -------------------------------------------------------------
+    def play_queues(self, q, want_json, rid=None):
+        """POST /playQueues — shape byte-verified against real PMS 1.43.4 capture
+        (fixtures/real_playqueue.json): MediaContainer carries playQueueID/
+        SelectedItemID/SelectedItemOffset/SelectedMetadataItemID(str)/Shuffled/
+        SourceURI/TotalCount/Version; Metadata[0] gains playQueueItemID and its
+        Media is MINIMAL (id + Part{id,key,file,size} — no Streams)."""
+        import json as _json
+        if rid is None:
+            uri = q.get("uri", [""])[0]          # server://<cid>/com.plexapp.plugins.library/library/metadata/<id>
+            rid = uri.rstrip("/").rsplit("/", 1)[-1] or "1"
+        key = {"1": "metadata", "2": "metadata_show", "3": "metadata_episode"}.get(rid, "metadata")
+        doc = _json.loads(JB.get(key, JB["metadata"]))
+        mcd = doc["MediaContainer"]
+        with _PQ_LOCK:
+            pqid = _PQ_NEXT[0]; _PQ_NEXT[0] += 1
+        mcd.update({
+            "playQueueID": pqid,
+            "playQueueSelectedItemID": pqid,
+            "playQueueSelectedItemOffset": 0,
+            "playQueueSelectedMetadataItemID": rid,
+            "playQueueShuffled": False,
+            "playQueueSourceURI": f"library://x/item/%2Flibrary%2Fmetadata%2F{rid}",
+            "playQueueTotalCount": 1,
+            "playQueueVersion": 1,
+        })
+        for m in mcd.get("Metadata", []):
+            m["playQueueItemID"] = pqid
+            m.setdefault("librarySectionTitle", "JellyMovies")
+            m.setdefault("librarySectionID", 1)
+            m.setdefault("librarySectionKey", "/library/sections/1")
+            if m.get("Media"):                      # trim to the real playQueue shape
+                src = m["Media"][0].get("Part", [{}])[0]
+                m["Media"] = [{"id": m["Media"][0].get("id", int(rid)),
+                               "Part": [{"id": src.get("id", int(rid)),
+                                         "key": src.get("key", "/library/parts/1/1/file.mp4"),
+                                         "file": src.get("file", MEDIA_PATH),
+                                         "size": src.get("size", MEDIA_SIZE)}]}]
+        body = _json.dumps(doc).encode()
+        _PQ_DOC[pqid] = (rid, body)
+        if want_json:
+            return self.reply(200, body, JSON_CT)
+        mv = (MOVIE_XML or MOVIE.format(now=str(int(time.time())), media=MEDIA_PATH)) if rid == "1" else ""
+        xml = (f'<MediaContainer size="1" identifier="com.plexapp.plugins.library" '
+               f'mediaTagPrefix="/system/bundle/media/flags/" mediaTagVersion="1786914513" '
+               f'playQueueID="{pqid}" playQueueSelectedItemID="{pqid}" playQueueSelectedItemOffset="0" '
+               f'playQueueSelectedMetadataItemID="{rid}" playQueueShuffled="0" '
+               f'playQueueSourceURI="library://x/item/%2Flibrary%2Fmetadata%2F{rid}" '
+               f'playQueueTotalCount="1" playQueueVersion="1">{mv}</MediaContainer>')
+        return self.reply(200, X(xml))
+
+    def play_queue_get(self, pqid, want_json):
+        """GET /playQueues/<id> — replay the stored queue document."""
+        entry = _PQ_DOC.get(pqid)
+        if entry is None:
+            return self.reply(200, mc(0))
+        rid, body = entry
+        if want_json:
+            return self.reply(200, body, JSON_CT)
+        return self.play_queues({}, want_json, rid=rid)
+    def serve_media(self):
+        """Stream the real MP4 with HTTP Range support (player seeks)."""
+        try:
+            total = os.path.getsize(MEDIA_PATH)
+        except OSError as e:
+            LOG.write(f"  media-missing: {e}\n")
+            return self.reply(404)
+        start, end = 0, total - 1
+        rng = self.headers.get("Range")
+        code = 200
+        if rng:
+            try:
+                unit, _, spec = rng.partition("=")
+                a, _, b = spec.partition("-")
+                start = int(a or 0)
+                end = int(b) if b else total - 1
+                if start >= total or end >= total or start > end:
+                    self.send_response_only(416)
+                    self.send_header("Content-Range", f"bytes */{total}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                code = 206
+            except ValueError:
+                pass
+        length = end - start + 1
+        LOG.write(f"    -> MEDIA range={rng or 'full'} {start}-{end} len={length}\n")
+        try:
+            self.send_response_only(code)
+            self.send_header("X-Plex-Protocol", "1.0")
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(length))
+            if code == 206:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Connection", "Keep-Alive")
+            self.send_header("Keep-Alive", "timeout=20")
+            if (self.headers.get("Connection") or "").lower() == "close":
+                self.close_connection = True
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            with open(MEDIA_PATH, "rb") as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(1 << 18, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass   # player closed / seeked mid-stream: normal
+        except Exception as e:
+            LOG.write(f"  media-EXC: {type(e).__name__}: {e}\n")
+
+    def transcode_decision(self, q, want_json):
+        """MDE decision response — exact shape of real PMS for a direct-playable
+        file (fixtures/real_decision_direct.json): MediaContainer carries
+        mdeDecisionCode=1000 + mdeDecisionText + resourceSession, and the Part
+        says decision="directplay" selected=true with every Stream location="direct".
+        Without the MDE fields the 1.115 desktop player throws unknown 4294967283."""
+        import json as _json
+        session = q.get("session", ["jellyplex"])[0]
+        rsess = self.headers.get("X-Plex-Session-Identifier") or session
+        now = str(int(time.time()))
+        if want_json and DEC_JSON_TPL:
+            return self.reply(200, DEC_JSON_TPL.replace("{rsess}", rsess).encode(), JSON_CT)
+        if (not want_json) and DEC_XML_TPL:
+            return self.reply(200, DEC_XML_TPL.replace("{rsess}", rsess).encode())
+        if want_json:
+            mcd0 = _json.loads(JB["metadata"])["MediaContainer"]
+            movie = mcd0["Metadata"][0]
+            movie.setdefault("librarySectionID", "1")
+            movie.setdefault("librarySectionTitle", "JellyMovies")
+            movie.setdefault("librarySectionKey", "/library/sections/1")
+            md = movie["Media"][0]
+            md["id"] = str(md.get("id", 1)); md["selected"] = True
+            pt = md["Part"][0]
+            pt["id"] = str(pt.get("id", 1))
+            pt["decision"] = "directplay"; pt["selected"] = True
+            pt.setdefault("optimizedForStreaming", True)
+            for s in pt.get("Stream", []):
+                s["id"] = str(s.get("id", ""))
+                s["streamIdentifier"] = str(s.get("index", s.get("id", "")))
+                s["selected"] = True
+                s["location"] = "direct"
+            doc = {"MediaContainer": {
+                "size": 1, "allowSync": "1",
+                "identifier": "com.plexapp.plugins.library",
+                "librarySectionID": "1", "librarySectionTitle": "JellyMovies",
+                "librarySectionUUID": mcd0.get("librarySectionUUID", ""),
+                "mdeDecisionCode": 1000, "mdeDecisionText": "Direct play OK.",
+                "mediaTagPrefix": "/system/bundle/media/flags/", "mediaTagVersion": "1786914513",
+                "resourceSession": rsess,
+                "Metadata": [movie]}}
+            return self.reply(200, _json.dumps(doc).encode(), JSON_CT)
+        xml = (f'<MediaContainer size="1" allowSync="1" identifier="com.plexapp.plugins.library" '
+               f'librarySectionID="1" librarySectionTitle="JellyMovies" '
+               f'mdeDecisionCode="1000" mdeDecisionText="Direct play OK." '
+               f'mediaTagPrefix="/system/bundle/media/flags/" mediaTagVersion="1786914513" '
+               f'resourceSession="{rsess}" decision="direct" directlyPlayableParts="1">'
+               + MOVIE.format(now=now, media=MEDIA_PATH) + '</MediaContainer>')
+        return self.reply(200, X(xml))
     def websocket_notifications(self):
         """Real PMS behavior (captured 2026-10-14 from container): HTTP/1.1 101 + X-Plex-Protocol
         + 1-byte ping frames (0x89 0x01 0x3f) every ~10 s. Hold the socket open."""
@@ -201,14 +422,25 @@ class H(BaseHTTPRequestHandler):
                     b"<html><head><title>Unauthorized</title></head><body><h1>401 Unauthorized</h1></body></html>")
             ctype = "text/html"
         try:
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
-            self.send_header("Access-Control-Allow-Credentials", "true")
-            self.send_header("Access-Control-Allow-Headers", "*")
-            self.send_header("Access-Control-Expose-Headers", "X-Plex-Protocol")
+            # header set + order byte-matches real PMS (verified 2026-10-14 via container
+            # curl vs fake): no Server: header, X-Plex-Protocol first, Keep-Alive pair,
+            # Cache-Control, Date last. §0a r4: fake used to shout "BaseHTTP/0.6 Python/3.9.6".
+            self.send_response_only(code)
             self.send_header("X-Plex-Protocol", "1.0")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Type", ctype)
+            self.send_header("Connection", "Keep-Alive")
+            self.send_header("Keep-Alive", "timeout=20")
+            self.send_header("Cache-Control", "no-cache")
+            if (self.headers.get("Connection") or "").lower() == "close":
+                self.close_connection = True   # honor client's close (real PMS does)
+            _origin = self.headers.get("Origin")   # real PMS echoes CORS only when asked
+            if _origin:
+                self.send_header("Access-Control-Allow-Origin", _origin)
+                self.send_header("Access-Control-Allow-Credentials", "true")
+                self.send_header("Access-Control-Allow-Headers", "*")
+                self.send_header("Access-Control-Expose-Headers", "X-Plex-Protocol")
+            self.send_header("Date", self.date_time_string())
             self.end_headers()
             if body: self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError) as e:
@@ -227,7 +459,7 @@ class H(BaseHTTPRequestHandler):
     do_DELETE = do_GET
     def do_OPTIONS(self):
         try:
-            self.send_response(204)
+            self.send_response_only(204)   # no Server: leak (preflight path, web client only)
             self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", "*"))
             self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
@@ -238,7 +470,7 @@ class H(BaseHTTPRequestHandler):
 
 def serve_http(port, tag):
     s = ThreadingHTTPServer(("0.0.0.0", port), H)
-    s.tag = tag; s.http_port = 32400
+    s.tag = tag; s.http_port = port
     print(f"HTTP {tag} on :{port}", flush=True)
     s.serve_forever()
 
@@ -265,7 +497,7 @@ def build_ctx():
 
 def serve_tls(port, tag):
     s = ThreadingHTTPServer(("::", port), H)   # dual-stack ("::" + v6only=0 default in python)
-    s.tag = tag; s.http_port = 32400
+    s.tag = tag; s.http_port = port
     ctx = build_ctx()
     s.socket = ctx.wrap_socket(s.socket, server_side=True)
     print(f"TLS {tag} on :{port}", flush=True)
@@ -275,7 +507,7 @@ def serve_dual(port, tag):
     """Accept both TLS and plain HTTP on the same port (like real PMS on 32400)."""
     # dummy bound server object to satisfy handler plumbing (we never use its socket)
     shim = ThreadingHTTPServer(("127.0.0.1", 0), H)
-    shim.tag = tag; shim.http_port = 32400
+    shim.tag = tag; shim.http_port = port
     threading.Thread(target=shim.serve_forever, kwargs={"poll_interval": 3600}, daemon=True).start()
 
     raw = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
@@ -300,5 +532,7 @@ def serve_dual(port, tag):
         threading.Thread(target=handle_conn, args=(c,), daemon=True).start()
 
 if __name__ == "__main__":
-    threading.Thread(target=serve_dual, args=(32400, "jellyplex"), daemon=True).start()
+    import sys as _sys
+    PORT = int(_sys.argv[1]) if len(_sys.argv) > 1 else 32400
+    threading.Thread(target=serve_dual, args=(PORT, "jellyplex"), daemon=True).start()
     time.sleep(1e6)

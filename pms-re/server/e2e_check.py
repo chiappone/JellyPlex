@@ -13,7 +13,7 @@ HOSTS = {
     "T": "127-0-0-1.414893fa35d543558a727c39ffd1cbb5.plex.direct",
     "D": "127-0-0-1.afdba8bf1a5d43ea9e44e08b62195b16.plex.direct",
 }
-PORT = 32400
+PORT = int(os.environ.get("JELLYPLEX_TEST_PORT", "32400"))   # A/B runs put the fake on :32401
 TOKEN = os.environ.get("JELLYPLEX_TEST_TOKEN", "e2e-token")
 FAILURES = []
 
@@ -56,7 +56,7 @@ def test_identity(tag):
     _, b = https_get(host, "/library/sections/1/all")
     mc = json.loads(b)["MediaContainer"]
     m = mc["Metadata"][0]
-    check(f"[{tag}] JellyMovies 1 item 'Fake Movie'", mc["size"] == 1 and m["title"] == "Fake Movie")
+    check(f"[{tag}] JellyMovies 1 item 'June Launch Filming Behind the Scenes Take 2'", mc["size"] == 1 and m["title"] == "June Launch Filming Behind the Scenes Take 2")
     check(f"[{tag}] movie has Media/Part/Streams", len(m["Media"][0]["Part"][0]["Stream"]) == 2)
     _, b = https_get(host, "/library/sections/2/all")
     mc = json.loads(b)["MediaContainer"]
@@ -82,7 +82,7 @@ def test_identity(tag):
     mc = json.loads(b)["MediaContainer"]
     populated = {h["hubIdentifier"]: [m["title"] for m in h.get("Metadata", [])]
                  for h in mc["Hub"] if h.get("Metadata")}
-    check(f"[{tag}] movies hub carries Fake Movie", populated.get("home.movies.recent") == ["Fake Movie"], str(populated))
+    check(f"[{tag}] movies hub carries June Launch Filming Behind the Scenes Take 2", populated.get("home.movies.recent") == ["June Launch Filming Behind the Scenes Take 2"], str(populated))
     check(f"[{tag}] tv hub carries Fake Show", populated.get("home.television.recent") == ["Fake Show"], str(populated))
     # 5) empty-but-valid sessions
     _, b = https_get(host, "/status/sessions")
