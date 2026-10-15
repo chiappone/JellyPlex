@@ -10,6 +10,8 @@ DCID = "4309177f7e777e5818a1945d703aadfb57658597"   # scriptedD clientIdentifier
 DUUID = "afdba8bf1a5d43ea9e44e08b62195b16"           # scriptedD cert uuid
 VERSION = "1.43.4.10903-e5521bd8c"
 UUID = "414893fa35d543558a727c39ffd1cbb5"
+MID = "e37c1652-0cfa-41fa-ace9-19b47a638dd4"         # T machineIdentifier (raw UUID, appears in prefs body)
+D_MID = "ae0a6bc9-641b-45e0-9503-30e5b965724b"       # scriptedD machineIdentifier
 START = int(time.time())
 try:
     LAN = socket.gethostbyname(socket.gethostname())
@@ -25,7 +27,8 @@ for _n in ("media_providers", "root", "library_sections", "identity",
            "section_all", "section_all_tv", "metadata", "metadata_show", "metadata_episode",
            "season_children", "hubs", "status_sessions",
            "T_section_prefs", "T_library_all", "T_playlists_all", "T_library_changestamp",
-           "T_hubs_home_onDeck", "T_hubs_home_continueWatching"):
+           "T_hubs_home_onDeck", "T_hubs_home_continueWatching",
+           "prefs", "myplex_account", "accounts1"):
     try:
         JB[_n] = open(os.path.join(_HERE, "json_bodies", _n + ".json"), "rb").read()
     except Exception as _e:
@@ -35,6 +38,70 @@ try:
     CHSTAMP_XML = open(os.path.join(_HERE, "json_bodies", "section_changestamp.xml"), "rb").read()
 except Exception as _e:
     PREFS_XML = CHSTAMP_XML = None; print(f"WARN: xml bodies: {_e}", flush=True)
+
+# Settings-pane documents captured byte-exact from real PMS (pms-re) 2026-10-15, sanitized
+# (owner email/name -> placeholders, subscriptionFeatures list stripped). Served for
+# /: /prefs, /myplex/account, /accounts/1 + the real PMS 403 on PUT /myplex/refreshReachability.
+# The app's server-settings pane calls exactly these four endpoints; stub mc(0) replies made it
+# render "There was an Unexpected error".
+def _xb(n):
+    _p = os.path.join(_HERE, "xml_bodies", n)
+    return open(_p, "rb").read() if os.path.exists(_p) else None
+PANE_PREFS = _xb("prefs.xml")
+PANE_MYPLEX = _xb("myplex_account.xml")
+PANE_ACCTS = _xb("accounts1.xml")
+FORBID_HTML = b"<html><head><title>Forbidden</title></head><body><h1>403 Forbidden</h1></body></html>"
+
+# --- remote-access (Enable Remote Access toggle) state + cloud cycle (§0b) ---
+import re as _re
+import subprocess as _sp
+RA_FLAG = [os.environ.get("JELLYPLEX_REMOTE_ACCESS", "0") == "1"]
+PREFS_OVERRIDE = {}   # id -> value as PUT by the settings pane (ManualPortMappingPort etc.)
+
+def _prefs_doc(want_json):
+    """Serve the captured real-PMS prefs document with PublishServerOnPlexOnlineKey live-set."""
+    val = "true" if RA_FLAG[0] else "false"
+    xval = "1" if RA_FLAG[0] else "0"
+    if want_json and "prefs" in JB:
+        s = _re.sub(rb'("id":"PublishServerOnPlexOnlineKey".*?"value":)(true|false)',
+                    lambda m: m.group(1) + val.encode(), JB["prefs"], count=1, flags=_re.S)
+        for k, v in PREFS_OVERRIDE.items():
+            if k == "PublishServerOnPlexOnlineKey":
+                continue
+            jv = "true" if v.lower() in ("true", "1") and len(v) <= 1 else v
+            s = _re.sub(('("id":"%s".*?"value":)(?:"[^"]*"|[\\w.]+)' % _re.escape(k)).encode(),
+                        lambda m, jv=jv: m.group(1) + (jv.encode() if jv.replace('.','',1).isdigit() or jv in ("true","false") else b'"' + jv.encode() + b'"'),
+                        s, count=1, flags=_re.S)
+        return s
+    if PANE_PREFS:
+        s = _re.sub((r'(id="PublishServerOnPlexOnlineKey"[^>]*?value=")[01](")').encode(),
+                    lambda m: m.group(1) + xval.encode() + m.group(2), PANE_PREFS, count=1)
+        for k, v in PREFS_OVERRIDE.items():
+            if k == "PublishServerOnPlexOnlineKey":
+                continue
+            s = _re.sub((r'(id="%s"[^>]*?value=")[^"]*(")' % _re.escape(k)).encode(),
+                        lambda m, v=v: m.group(1) + v.encode() + m.group(2), s, count=1)
+        return s
+    return mc(0)
+
+def _ra_step(mode):
+    """Fire PMS's mapping-publish cycle against plex.tv (relay-offer trigger). Needs env
+    JELLYPLEX_SERVER_TOKEN (+ optional JELLYPLEX_PUBLISH_URI). Failures are logged, not fatal."""
+    tok = os.environ.get("JELLYPLEX_SERVER_TOKEN", "")
+    if not tok:
+        LOG.write("    RA cycle SKIPPED: JELLYPLEX_SERVER_TOKEN not set\n")
+        return
+    cid = DCID if os.environ.get("JELLYPLEX_IDENTITY", "") == "D" else CID
+    uri = os.environ.get("JELLYPLEX_PUBLISH_URI", f"http://{LAN}:{os.environ.get('JELLYPLEX_SERVE_PORT', '32400')}")
+    script = os.path.join(_HERE, "enable_remote_access.py")
+    if not os.path.exists(script):
+        LOG.write(f"    RA cycle: missing {script}\n")
+        return
+    try:
+        out = _sp.run([sys.executable, script, cid, tok, uri], capture_output=True, text=True, timeout=90)
+        LOG.write(f"    RA cycle ({mode}): " + " | ".join(out.stdout.splitlines()) + (f" ERR {out.stderr[-200:]}" if out.returncode else "") + "\n")
+    except Exception as e:
+        LOG.write(f"    RA cycle EXC: {e}\n")
 # byte-exact real-PMS decision templates (captured 2026-10-14 from pms-re container,
 # same June Launch file; ids/paths transformed, {rsess} = resourceSession hole)
 try:
@@ -141,8 +208,44 @@ class H(BaseHTTPRequestHandler):
             if (self.headers.get("Upgrade") or "").lower() == "websocket":
                 return self.websocket_notifications()
             return self.reply(200, mc(0))
-        if p in ("/", "/:/prefs", "/myplex/account", "/library/sections", "/media/providers") and not token:
+        if p in ("/", "/:/prefs", "/myplex/account", "/accounts/1", "/library/sections", "/media/providers") and not token:
             return self.reply(401)
+        if p == "/myplex/refreshReachability" and self.command == "PUT":
+            # real PMS: 200 empty body when the request carries browser context (Origin);
+            # bare tokenless curl gets 403. The pane then just re-reads /myplex/account.
+            if not token:
+                return self.reply(401)
+            # real PMS also fires a fresh async reachability check to plex.tv here
+            if RA_FLAG[0]:
+                threading.Thread(target=_ra_step, args=("connectivity",), daemon=True).start()
+            return self.reply(200)
+        if p == "/:/prefs" and self.command == "PUT":
+            # §0b: the "Enable Remote Access" toggle = PUT /:/prefs?PublishServerOnPlexOnlineKey=true
+            # Real PMS then runs its mapping-publish cycle (servers.xml POST + PUT devices w/
+            # natLoopbackSupported + connectivity), after which plex.tv offers relay rows.
+            v = (q.get("PublishServerOnPlexOnlineKey") or [None])[0]
+            if v is not None:
+                RA_FLAG[0] = v.lower() in ("true", "1")
+                LOG.write(f"    RA toggle -> PublishServerOnPlexOnlineKey={RA_FLAG[0]}\n")
+                if RA_FLAG[0]:
+                    threading.Thread(target=_ra_step, args=("full-cycle",), daemon=True).start()
+            # persist ANY pref the pane writes (ManualPortMappingMode/Port, friendlyName, ...)
+            for k, vs in q.items():
+                if k.startswith("X-Plex-") or k == "PublishServerOnPlexOnlineKey" or not vs:
+                    continue
+                PREFS_OVERRIDE[k] = vs[0]
+                LOG.write(f"    PUT pref {k}={vs[0]}\n")
+            return self.reply(200, _prefs_doc(want_json), JSON_CT if want_json else "text/xml; charset=utf-8")
+        if p == "/accounts/1":
+            if want_json and "accounts1" in JB:
+                return self.reply(200, JB["accounts1"], JSON_CT)
+            return self.reply(200, PANE_ACCTS or mc(1))
+        if p == "/:/prefs":
+            return self.reply(200, _prefs_doc(want_json), JSON_CT if want_json else "text/xml; charset=utf-8")
+        if p == "/myplex/account":
+            if want_json and "myplex_account" in JB:
+                return self.reply(200, JB["myplex_account"], JSON_CT)
+            return self.reply(200, PANE_MYPLEX or mc(0))
         if p == "/media/providers":
             if want_json and "media_providers" in JB:
                 return self.reply(200, JB["media_providers"], JSON_CT)
@@ -151,8 +254,6 @@ class H(BaseHTTPRequestHandler):
             if want_json and "root" in JB:
                 return self.reply(200, JB["root"], JSON_CT)
             return self.reply(200, X(ROOT))
-        if p in ("/:/prefs", "/myplex/account"):
-            return self.reply(200, mc(0))
         if p == "/status/sessions":
             if want_json and "status_sessions" in JB:
                 return self.reply(200, JB["status_sessions"], JSON_CT)
@@ -418,6 +519,7 @@ class H(BaseHTTPRequestHandler):
         if os.environ.get("JELLYPLEX_IDENTITY", "") == "D" or "afdba8bf" in ((getattr(self.connection, "_srv_sni", "") or "") + _host):
             body = (body.replace(CID.encode(), DCID.encode())
                         .replace(UUID.encode(), DUUID.encode())
+                        .replace(MID.encode(), D_MID.encode())
                         .replace(b"5ec362814f12", b"scriptedD")
                         .replace(b"17c204a97253", b"scriptedD"))
         if code == 401:
