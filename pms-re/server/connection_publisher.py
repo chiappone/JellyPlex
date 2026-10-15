@@ -44,11 +44,25 @@ PMS_HEADERS = {  # byte-exact from capture; keep key ORDER and casing identical
     "X-Plex-Device-Vendor": "Docker",
 }
 
-def publish(cid, token, ip, port=32400, name="jellyplex"):
-    q = urllib.parse.urlencode({
-        "X-Plex-Token": token,
-        "Connection[][uri]": f"http://{ip}:{port}",
-        "httpsEnabled": "1", "httpsRequired": "0", "dnsRebindingProtection": "0"})
+def publish(cid, token, ip, port=32400, name="jellyplex", public=None, cert_uuid=None):
+    pairs = [("X-Plex-Token", token),
+             ("Connection[][uri]", f"http://{ip}:{port}")]
+    if public:
+        # §0b: plex.tv DROPS raw http://<public-ip> URIs from the devices PUT —
+        # public candidates must be published pre-formatted as the synthesized
+        # https plex.direct URI (raw-http form is LAN-only). Accepts either
+        # "1.2.3.4:32400" (wrapped using cert_uuid) or a full plex.direct https URI.
+        if "://" in public:
+            uri = public
+        else:
+            if not cert_uuid:
+                sys.exit("--public ip:port form requires --cert-uuid")
+            host, _, pport = public.partition(":")
+            uri = f"https://{host.replace('.', '-')}.{cert_uuid}.plex.direct:{pport or '32400'}"
+        pairs.append(("Connection[][uri]", uri))
+    pairs += [("httpsEnabled", "1"), ("httpsRequired", "0"),
+              ("dnsRebindingProtection", "0"), ("natLoopbackSupported", "0")]
+    q = urllib.parse.urlencode(pairs)
     h = dict(PMS_HEADERS)
     h["X-Plex-Client-Identifier"] = cid
     h["X-Plex-Device-Name"] = name
@@ -68,6 +82,10 @@ if __name__ == "__main__":
     ap.add_argument("--device-name", default="jellyplex")
     ap.add_argument("--force", action="store_true",
                     help="allow publishing loopback URIs (round-6 §0a experiment: byte-exact container reproduction)")
+    ap.add_argument("--public", default=None, metavar="IP[:PORT]|URI",
+                    help="also publish a direct-WAN connection (bare ip:port needs --cert-uuid, or pass full https plex.direct URI) — §0b round-8 direct-lane")
+    ap.add_argument("--cert-uuid", default=None,
+                    help="certificate UUID of this server (used to wrap a bare --public ip:port)")
     a = ap.parse_args()
     ip = a.ip or lan_ip()
     if ip.startswith("127.") and not a.force:
@@ -76,7 +94,7 @@ if __name__ == "__main__":
     n = 0
     while time.time() < t_end:
         try:
-            s = publish(a.cid, a.token, ip, a.port, a.device_name)
+            s = publish(a.cid, a.token, ip, a.port, a.device_name, public=a.public, cert_uuid=a.cert_uuid)
             n += 1
             print(f"[publish] #{n} {ip}:{a.port} -> {s}", flush=True)
         except Exception as e:
