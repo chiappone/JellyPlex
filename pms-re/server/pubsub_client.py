@@ -3,7 +3,7 @@
 Keeps one stream open per identity (auto-reconnects; >25 s ping silence == dead session).
 Usage: python3 pubsub_client.py <accountID> <clientIdentifier> <token> [deviceName] [--minutes N]
 """
-import socket, ssl, sys, time
+import socket, ssl, sys, os, time
 
 def build_request(acct, cid, token, device="jellyplex-test", host="pubsub.plex.tv"):
     lines = [
@@ -63,7 +63,19 @@ def main():
                     print(f"[{ts()}] reply: {head}", flush=True)
                 for ln in chunk.splitlines():
                     if ln.startswith(b"data:"):
-                        print(f"[{ts()}] EVENT: {ln.decode(errors='replace')[:400]}", flush=True)
+                        txt = ln.decode(errors="replace")
+                        print(f"[{ts()}] EVENT: {txt[:400]}", flush=True)
+                        # PMS RelayController behavior: respond to startRelay pushes (§0b r5 spec)
+                        if 'command="startRelay"' in txt and os.environ.get("JELLYPLEX_SERVER_TOKEN"):
+                            import re as _re
+                            mh = _re.search(r'host="([^"]+)"', txt); mp = _re.search(r'port="(\d+)"', txt)
+                            if mh:
+                                try:
+                                    import tunnel_client
+                                    tunnel_client.ensure_relay(mh.group(1), mp.group(1) if mp else "443")
+                                    print(f"[{ts()}] RELAY: startRelay -> tunnel ensure({mh.group(1)})", flush=True)
+                                except Exception as _e:
+                                    print(f"[{ts()}] RELAY: tunnel spawn FAILED {_e}", flush=True)
                     elif b"\r\n" in ln or ln.strip():
                         s0 = ln.decode(errors="replace")[:200]
                         if s0.strip() and not s0.startswith(": "):
