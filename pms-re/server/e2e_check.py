@@ -91,6 +91,37 @@ def test_identity(tag):
     # 5b) artwork is a PNG
     _, b = https_get(host, "/library/metadata/1/thumb/1")
     check(f"[{tag}] thumb is PNG", b[:4] == b"\x89PNG")
+    # 5b2) /media/providers must carry library section DIRECTORIES in BOTH forms.
+    # The Plex app builds its drawer chips from providers.features[type=content].directories
+    # (cached in plex.ini). A stub/empty Directory list renders NO chips, silently. §0a r7d.
+    _, b = https_get(host, "/media/providers")
+    prov = json.loads(b)["MediaContainer"]["MediaProvider"][0]
+    dirs = {}
+    for f in prov["Feature"]:
+        if f.get("type") == "content":
+            dirs = {d.get("title"): d for d in f.get("Directory", [])}
+    check(f"[{tag}] providers JSON dirs = Home+JellyMovies+JellyTV",
+          set(dirs) >= {"Home", "JellyMovies", "JellyTV"}, str(set(dirs)))
+    jm = dirs.get("JellyMovies", {})
+    check(f"[{tag}] JellyMovies dir has key/hubKey/type/agent/scanner/2 pivots",
+          jm.get("key") == "/library/sections/1" and jm.get("hubKey") == "/hubs/sections/1"
+          and jm.get("type") == "movie" and jm.get("agent") and jm.get("scanner")
+          and len(jm.get("Pivot", [])) == 2, str(jm)[:200])
+    s = socket.create_connection((HOSTS[tag], PORT), 8)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+    ss = ctx.wrap_socket(s, server_hostname=HOSTS[tag])
+    ss.sendall(f"GET /media/providers?X-Plex-Token={TOKEN} HTTP/1.1\r\nHost: x\r\nAccept: application/xml\r\nConnection: close\r\n\r\n".encode())
+    buf = b""
+    while True:
+        c = ss.recv(65536)
+        if not c: break
+        buf += c
+    ss.close()
+    xbody = buf.partition(b"\r\n\r\n")[2].decode("utf-8", "replace")
+    check(f"[{tag}] providers XML content Feature lists both sections + pivots",
+          'key="/library/sections" type="content"' in xbody
+          and 'title="JellyMovies"' in xbody and 'title="JellyTV"' in xbody
+          and "<Pivot" in xbody and "ProbeMovies" not in xbody)
     # 5c) unauthenticated root gets the real 401 shape
     h, b = https_get(host, "/library/sections")  # helper always sends token; do raw without:
     s = socket.create_connection((HOSTS[tag], PORT), 8)
