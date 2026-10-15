@@ -101,6 +101,13 @@ ROOT_PROVIDERS = """<MediaContainer size="1" allowsSync="1" canManage="1">
 <MediaProvider key="providers.all" type="all" title="All" canManage="1" allowsSync="1" order="0" prompt="false"/>
 </MediaContainer>"""
 
+# Full /media/providers XML captured byte-exact from real PMS (pms-re container, 2026-10-14),
+# with the content Feature's Directories set to THIS fake's own sections (JellyMovies/JellyTV).
+# §0a r7d: the stub above made the app's native drawer sync cache zero section directories
+# (plex.ini providers.features[type=content].directories) = the missing chips. Served if file exists.
+_XP = os.path.join(_HERE, "xml_bodies", "media_providers.xml")
+XML_PROVIDERS = open(_XP, encoding="utf-8").read() if os.path.exists(_XP) else ROOT_PROVIDERS
+
 SECTIONS = ('<Directory size="1" filters="1" refreshing="0" key="/library/sections/1/all" title="Fake Movies" '
             'updatedAt="{now}" createdAt="{now}" scanner="Plex Video Files" agent="com.plexapp.agents.none" '
             'location="/fake" health="good" type="movie" id="1"/>')
@@ -139,7 +146,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/media/providers":
             if want_json and "media_providers" in JB:
                 return self.reply(200, JB["media_providers"], JSON_CT)
-            return self.reply(200, X(ROOT_PROVIDERS))
+            return self.reply(200, X(XML_PROVIDERS))
         if p == "/":
             if want_json and "root" in JB:
                 return self.reply(200, JB["root"], JSON_CT)
@@ -408,7 +415,7 @@ class H(BaseHTTPRequestHandler):
         except Exception:
             pass
         _host = self.headers.get("Host", "") if hasattr(self, "headers") else ""
-        if "afdba8bf" in ((getattr(self.connection, "_srv_sni", "") or "") + _host):
+        if os.environ.get("JELLYPLEX_IDENTITY", "") == "D" or "afdba8bf" in ((getattr(self.connection, "_srv_sni", "") or "") + _host):
             body = (body.replace(CID.encode(), DCID.encode())
                         .replace(UUID.encode(), DUUID.encode())
                         .replace(b"5ec362814f12", b"scriptedD")
