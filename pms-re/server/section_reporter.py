@@ -14,8 +14,11 @@ Real PMS publishes its libraries to plex.tv inside the legacy heartbeat:
             <Location id="1" pathHash="<sha256(path)>"/>
           </Directory>
         </MediaContainer>
-Captured byte-exact from pms-re container 2026-10-14 — this is what makes section
-chips (Movies / Playlists / TV Shows...) appear under a server in Plex apps, incl. Android.
+Captured byte-exact from pms-re container 2026-10-14.
+STATUS (state doc §0a): TESTED as the chips trigger — IT IS NOT. The fake
+reporting sections here still produced no chips, and real PMS 422s the same
+POST while keeping its chips. Keep for cloud fidelity/telemetry only; do not
+expect drawer chips from this path.
 
 Usage: python3 section_reporter.py <deviceName> <machineIdentifier> <token> \
            --section 'type=movie|title=Fake Movies|uuid=<uuid>|location=/fake' [--minutes N]

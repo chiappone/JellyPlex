@@ -4,10 +4,14 @@
 Captured byte-exact from the pms-re container (events.jsonl 2026-10-14): PMS
 constantly PUTs
   PUT https://servers.plex.tv/api/servers/<cid>/connectivity?X-Plex-Token=<serverToken>&asyncIdentifier=<fresh-uuid4>
-with the standard X-Plex server header set and NO body. This is believed to be
-what tells the cloud a server is live-and-dialable, after which the cloud's
-sections index (drawer chips source, see state doc §0a) is populated — possibly
-followed by inbound GET /library/sections on the server itself.
+with the standard X-Plex server header set and NO body.
+STATUS (state doc §0a round 3, 2026-10-14): TESTED and NOT the chips trigger.
+Runs cleanly for both fake identities (200 + notifyConnectivity echo on our own
+presence stream) yet the cloud still never indexes the fake. The real PMS
+container receives authenticated inbound GET /library/sections/<N>/all fetches
+from pubsub POP 172.105.19.43 (owner token attached, native pagination); the
+fake only ever sees tokenless probes from that cloud fleet. Keep this process
+for protocol fidelity, but expect no indexing from it.
 
 Usage: python3 connectivity_prober.py <machineIdentifier> <server-token> [--interval 60] [--minutes 1440]
 """
